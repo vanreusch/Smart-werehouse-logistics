@@ -11,8 +11,8 @@ st.set_page_config(
 
 st.title("📦 Inteligentny System Zarządzania Procesem Pakowania Paczek")
 st.markdown("""
-Narzędzie analityczne wspomagające zarządzanie magazynem. Wprowadź dane swojego zespołu oraz cel na zmianę, 
-aby otrzymać pełną analizę deskryptywną, predykcyjną i preskryptywną.
+Prototyp aplikacji wspomagającej zarządzanie procesem pakowania w magazynie z wykorzystaniem analityki danych 
+(deskryptywnej, predykcyjnej i preskryptywnej) oraz algorytmów wykrywania nieprawidłowości.
 """)
 
 # --- INICJALIZACJA PUSTEJ BAZY DANYCH NA STARCIE ---
@@ -22,12 +22,37 @@ if 'pracownicy_df' not in st.session_state:
     )
 
 # --- SEKCJA KROK 1: WPROWADZANIE DANYCH WEJŚCIOWYCH ---
-st.header("📥 KROK 1: Wprowadzanie Danych Wejściowych (Input)")
+st.header("📥 KROK 1: Dane Wejściowe (Plik CSV lub wprowadzanie ręczne)")
 
-col_form, col_cel = st.columns([1.2, 1])
+col_form, col_cel = st.columns([1.25, 1])
 
 with col_form:
-    st.subheader("1A. Dodaj pracowników do analizy")
+    st.subheader("1A. Wczytaj dane z pliku lub dodaj pracowników")
+    
+    # Obsługa plików CSV (wymóg projektowy)
+    f1, f2 = st.columns(2)
+    if f1.button("📂 Wczytaj z pliku dane_magazyn.csv", use_container_width=True):
+        try:
+            st.session_state.pracownicy_df = pd.read_csv("dane_magazyn.csv")
+            st.success("✅ Wczytano dane z pliku repozytorium: dane_magazyn.csv")
+            st.rerun()
+        except Exception as e:
+            st.error(f"Nie znaleziono pliku dane_magazyn.csv: {e}")
+
+    wgrany_plik = f2.file_uploader("Lub wgraj własny plik CSV:", type=["csv"], label_visibility="collapsed")
+    if wgrany_plik is not None:
+        try:
+            df_csv = pd.read_csv(wgrany_plik)
+            wymagane = ['Pracownik', 'Zespół', 'Spakowane_Paczki', 'Czas_Pracy_min', 'Błędy_Pakowania']
+            if all(kol in df_csv.columns for kol in wymagane):
+                st.session_state.pracownicy_df = df_csv[wymagane]
+                st.success("✅ Wczytano własny plik CSV!")
+            else:
+                st.error(f"⚠️ Plik musi zawierać kolumny: {', '.join(wymagane)}")
+        except Exception as e:
+            st.error(f"Błąd odczytu pliku: {e}")
+
+    # Formularz ręcznego dodawania
     with st.form("dodaj_pracownika_form", clear_on_submit=True):
         c1, c2 = st.columns(2)
         imie = c1.text_input("Imię i nazwisko pracownika:", placeholder="np. Jan Kowalski")
@@ -52,10 +77,9 @@ with col_form:
                     'Błędy_Pakowania': [int(bledy)]
                 })
                 st.session_state.pracownicy_df = pd.concat([st.session_state.pracownicy_df, nowy_wiersz], ignore_index=True)
-                st.success(f"✅ Dodano: {imie.strip()} ({zespol.strip()})")
                 st.rerun()
 
-    # Usuwanie dowolnie wybranych pracowników z listy
+    # Usuwanie dowolnie wybranych pracowników
     if len(st.session_state.pracownicy_df) > 0:
         st.markdown("**🗑️ Usuń wybranych pracowników:**")
         u1, u2 = st.columns([2.5, 1])
@@ -75,22 +99,20 @@ with col_form:
                 st.session_state.pracownicy_df = st.session_state.pracownicy_df.drop(index=indeksy).reset_index(drop=True)
                 st.rerun()
 
-    # Przyciski pomocnicze (czyszczenie / dane testowe)
-    b1, b2 = st.columns(2)
-    if b1.button("🧹 Wyczyść całą tabelę", use_container_width=True) and len(st.session_state.pracownicy_df) > 0:
-        st.session_state.pracownicy_df = pd.DataFrame(
-            columns=['Pracownik', 'Zespół', 'Spakowane_Paczki', 'Czas_Pracy_min', 'Błędy_Pakowania']
+        b1, b2 = st.columns(2)
+        if b1.button("🧹 Wyczyść całą tabelę", use_container_width=True):
+            st.session_state.pracownicy_df = pd.DataFrame(
+                columns=['Pracownik', 'Zespół', 'Spakowane_Paczki', 'Czas_Pracy_min', 'Błędy_Pakowania']
+            )
+            st.rerun()
+        csv_export = st.session_state.pracownicy_df.to_csv(index=False).encode('utf-8')
+        b2.download_button(
+            label="💾 Zapisz aktualną bazę do CSV",
+            data=csv_export,
+            file_name="aktualne_dane_magazyn.csv",
+            mime="text/csv",
+            use_container_width=True
         )
-        st.rerun()
-    if b2.button("⚡ Wczytaj przykładowe dane (test)", use_container_width=True):
-        st.session_state.pracownicy_df = pd.DataFrame({
-            'Pracownik': ['Anna Nowak', 'Piotr Zieliński', 'Katarzyna Wójcik', 'Michał Lewandowski'],
-            'Zespół': ['Zespół Ekspres', 'Zespół Ekspres', 'Zespół Standard', 'Zespół Gabaryty'],
-            'Spakowane_Paczki': [60, 68, 35, 50],
-            'Czas_Pracy_min': [360, 340, 350, 350],
-            'Błędy_Pakowania': [0, 0, 3, 1]
-        })
-        st.rerun()
 
 with col_cel:
     st.subheader("1B. Określ parametry nowego zlecenia (Cel)")
@@ -101,7 +123,7 @@ with col_cel:
 
 # Podgląd i bezpośrednia edycja wprowadzonych danych wejściowych
 if len(st.session_state.pracownicy_df) > 0:
-    with st.expander("👁️ Podgląd i edycja danych wejściowych (możesz też poprawiać wartości lub usuwać wiersze bezpośrednio w tabeli)", expanded=True):
+    with st.expander("👁️ Podgląd i edycja danych wejściowych (Input)", expanded=True):
         edytowane_df = st.data_editor(
             st.session_state.pracownicy_df,
             num_rows="dynamic",
@@ -112,14 +134,13 @@ if len(st.session_state.pracownicy_df) > 0:
             st.session_state.pracownicy_df = edytowane_df.reset_index(drop=True)
             st.rerun()
 else:
-    st.info("👆 **Tabela wejściowa jest obecnie pusta.** Dodaj pierwszego pracownika i wpisz nazwę jego zespołu w formularzu powyżej (1A), aby wygenerować analizy!")
+    st.info("👆 **Tabela wejściowa jest obecnie pusta.** Wczytaj dane z pliku `dane_magazyn.csv` lub dodaj pierwszego pracownika ręcznie powyżej (1A), aby wygenerować analizy!")
     st.stop()
 
 st.divider()
 
 # --- OBLICZENIA ANALITYCZNE ---
-df = st.session_state.pracownicy_df.copy()
-df = df.dropna(subset=['Pracownik', 'Zespół'])
+df = st.session_state.pracownicy_df.copy().dropna(subset=['Pracownik', 'Zespół'])
 if len(df) == 0:
     st.warning("⚠️ Brak kompletnych wierszy do analizy.")
     st.stop()
@@ -143,16 +164,10 @@ tab1, tab2, tab3 = st.tabs([
     "⚙️ 3. Analiza Preskryptywna (Co powinniśmy zrobić?)"
 ])
 
-# ==========================================
-# ZAKŁADKA 1: ANALIZA DESKRYPTYWNA
-# ==========================================
 with tab1:
-    st.subheader("📊 Analiza Deskryptywna – Wyliczone wskaźniki wydajności i jakości")
-    st.caption("Poniżej prezentowane są wyłącznie wyliczone wskaźniki analityczne (Output) powstałe z przetworzenia danych wejściowych.")
-    
+    st.subheader("📊 Analiza Deskryptywna – Wskaźniki KPI i ocena efektywności")
     df_ranked = df.sort_values(by=['Indeks_Efektywności_Pkt', 'Wydajność_Paczki_na_h'], ascending=False).reset_index(drop=True)
     df_ranked['Miejsce_w_Rankingu'] = df_ranked.index + 1
-    
     najlepszy_pracownik = df_ranked.iloc[0]
     
     zespoly_out = df.groupby('Zespół').agg(
@@ -170,16 +185,9 @@ with tab1:
     k3.metric("Lider wydajności (1. miejsce)", najlepszy_pracownik['Pracownik'], f"{najlepszy_pracownik['Wydajność_Paczki_na_h']} paczek/h")
     k4.metric("Najlepszy zespół", najlepszy_zespol)
 
-    st.write("#### 🏆 Tabela Wyjściowa: Ranking i wyliczone wskaźniki KPI pracowników:")
     output_deskryptywna = df_ranked[[
-        'Miejsce_w_Rankingu', 
-        'Pracownik', 
-        'Zespół', 
-        'Średni_Czas_1_Paczki_min', 
-        'Wydajność_Paczki_na_h', 
-        'Bezpieczeństwo_Jakości_proc',
-        'Wskaźnik_Błędów_proc', 
-        'Indeks_Efektywności_Pkt'
+        'Miejsce_w_Rankingu', 'Pracownik', 'Zespół', 'Średni_Czas_1_Paczki_min', 
+        'Wydajność_Paczki_na_h', 'Bezpieczeństwo_Jakości_proc', 'Wskaźnik_Błędów_proc', 'Indeks_Efektywności_Pkt'
     ]]
     st.dataframe(output_deskryptywna, use_container_width=True, hide_index=True)
 
@@ -188,135 +196,81 @@ with tab1:
         st.write("**Wykres wydajności (paczki na godzinę):**")
         st.bar_chart(df_ranked.set_index('Pracownik')['Wydajność_Paczki_na_h'])
     with w2:
-        st.write("**Porównanie wpisanych zespołów:**")
+        st.write("**Porównanie zespołów:**")
         st.dataframe(zespoly_out, use_container_width=True, hide_index=True)
 
-    st.success(f"""
-    **📌 Wnioski z Analizy Deskryptywnej:**
-    * **Który pracownik poradził sobie najlepiej?** 1. miejsce w rankingu zajmuje **{najlepszy_pracownik['Pracownik']}** ({najlepszy_pracownik['Zespół']}) z tempem **{najlepszy_pracownik['Wydajność_Paczki_na_h']} paczek/h** (1 paczka co {najlepszy_pracownik['Średni_Czas_1_Paczki_min']} min) i bezbłędnością **{najlepszy_pracownik['Bezpieczeństwo_Jakości_proc']}%**.
-    * **Który zespół poradził sobie najlepiej?** Najwyższą efektywność osiąga **{najlepszy_zespol}**.
-    """)
+    st.success(f"**📌 Wniosek:** Najlepszy wynik osiągnął **{najlepszy_pracownik['Pracownik']}** ({najlepszy_pracownik['Zespół']}) – **{najlepszy_pracownik['Wydajność_Paczki_na_h']} paczek/h**, a liderem zespołów jest **{najlepszy_zespol}**.")
 
-# ==========================================
-# ZAKŁADKA 2: ANALIZA PREDYKCYJNA
-# ==========================================
 with tab2:
-    st.subheader("🔮 Analiza Predykcyjna – Prognoza zapotrzebowania na pracowników i ryzyka opóźnień")
-    st.caption("Model predykcyjny zestawia wyliczone tempo zespołu z nowym celem produkcyjnym z Kroku 1B.")
-
+    st.subheader("🔮 Analiza Predykcyjna – Prognoza zapotrzebowania na pracowników i wykrywanie anomalii")
     obecna_liczba_pracownikow = len(df)
     laczna_wydajnosc_zespolu_na_h = df['Wydajność_Paczki_na_h'].sum()
     srednia_wydajnosc_1_osoby = df['Wydajność_Paczki_na_h'].mean()
     
     maks_mozliwosci_zespolu = int(laczna_wydajnosc_zespolu_na_h * czas_zmiany_h)
     prognozowany_czas_h = round(planowane_paczki / laczna_wydajnosc_zespolu_na_h, 2)
-    
     wymagana_liczba_pracownikow = int(np.ceil(planowane_paczki / (srednia_wydajnosc_1_osoby * czas_zmiany_h)))
     brakujacy_pracownicy = max(0, wymagana_liczba_pracownikow - obecna_liczba_pracownikow)
-    
-    sredni_procent_bledow = (df['Wskaźnik_Błędów_proc'].mean()) / 100
-    prognozowane_bledy = int(np.round(planowane_paczki * sredni_procent_bledow))
+    prognozowane_bledy = int(np.round(planowane_paczki * (df['Wskaźnik_Błędów_proc'].mean() / 100)))
 
     p1, p2, p3, p4 = st.columns(4)
-    p1.metric("Prognozowany czas wykonania", f"{prognozowany_czas_h} godz.", 
-              delta=f"{czas_zmiany_h - prognozowany_czas_h:.2f} godz. względem zmiany")
-    p2.metric("Wymagana liczba pracowników", f"{wymagana_liczba_pracownikow} osób", 
-              delta=f"Brakuje: {brakujacy_pracownicy}" if brakujacy_pracownicy > 0 else "Obsada wystarczająca")
+    p1.metric("Prognozowany czas wykonania", f"{prognozowany_czas_h} godz.", delta=f"{czas_zmiany_h - prognozowany_czas_h:.2f} godz. względem zmiany")
+    p2.metric("Wymagana liczba pracowników", f"{wymagana_liczba_pracownikow} osób", delta=f"Brakuje: {brakujacy_pracownicy}" if brakujacy_pracownicy > 0 else "Obsada wystarczająca")
     p3.metric("Maks. możliwości obecnej kadry", f"{maks_mozliwosci_zespolu} paczek")
     p4.metric("Prognozowane reklamacje", f"ok. {prognozowane_bledy} szt.")
 
     if prognozowany_czas_h > czas_zmiany_h:
         opoznienie_min = int((prognozowany_czas_h - czas_zmiany_h) * 60)
-        st.error(f"""
-        🔴 **PROGNOZA: WYSOKIE RYZYKO OPÓŹNIENIA ZLECENIA!** 
-        * Obecny zespół ({obecna_liczba_pracownikow} osób) potrzebuje **{prognozowany_czas_h} godz.**, aby spakować {planowane_paczki} paczek. Przekroczy to czas zmiany o **{opoznienie_min} minut**.
-        * **Zapotrzebowanie na pracowników:** Aby wykonać plan w {czas_zmiany_h} godz., potrzebujesz łącznie **{wymagana_liczba_pracownikow} pracowników** (brakuje **{brakujacy_pracownicy} osób**).
-        """)
+        st.error(f"🔴 **RYZYKO OPÓŹNIENIA:** Zespół potrzebuje **{prognozowany_czas_h} godz.** (opóźnienie o **{opoznienie_min} min**). Brakuje **{brakujacy_pracownicy} pracowników**.")
     else:
         zapas_min = int((czas_zmiany_h - prognozowany_czas_h) * 60)
-        st.success(f"""
-        🟢 **PROGNOZA: ZLECENIE ZOSTANIE WYKONANE PRZED CZASEM!**
-        * Zespół uwinie się w **{prognozowany_czas_h} godz.** (zostanie **{zapas_min} minut** zapasu).
-        * **Zapotrzebowanie na pracowników:** Wymagane minimum to **{wymagana_liczba_pracownikow} osób** (posiadasz {obecna_liczba_pracownikow}).
-        """)
+        st.success(f"🟢 **PROCES STABILNY:** Zlecenie zostanie wykonane w **{prognozowany_czas_h} godz.** (zostanie **{zapas_min} min** zapasu).")
 
-    st.write("#### 🔍 Predykcja wąskich gardeł na poszczególnych stanowiskach:")
     pred_out = df[['Pracownik', 'Zespół', 'Wydajność_Paczki_na_h']].copy()
     pred_out['Szacowany_Udział_w_Planie_szt'] = np.round((df['Wydajność_Paczki_na_h'] / laczna_wydajnosc_zespolu_na_h) * planowane_paczki).astype(int)
-    pred_out['Ryzyko_Opóźnienia_Stanowiska'] = df['Średni_Czas_1_Paczki_min'].apply(
-        lambda x: '🔴 Wysokie (Przekracza normę czasu)' if x > norma_czasu_min else '🟢 Niskie (W normie)'
-    )
-    pred_out['Ryzyko_Błędów_Jakościowych'] = df['Wskaźnik_Błędów_proc'].apply(
-        lambda x: '⚠️ Wysokie (>5% błędów)' if x > 5.0 else '✅ Niskie'
-    )
+    pred_out['Anomalia_Czasowa'] = df['Średni_Czas_1_Paczki_min'].apply(lambda x: '🔴 Przekracza normę' if x > norma_czasu_min else '🟢 W normie')
+    pred_out['Anomalia_Jakościowa'] = df['Wskaźnik_Błędów_proc'].apply(lambda x: '⚠️ Wysokie błędy (>5%)' if x > 5.0 else '✅ Jakość OK')
     st.dataframe(pred_out, use_container_width=True, hide_index=True)
 
-# ==========================================
-# ZAKŁADKA 3: ANALIZA PRESKRYPTYWNA
-# ==========================================
 with tab3:
     st.subheader("⚙️ Analiza Preskryptywna – Optymalizacja przydziału zadań i rekomendacje")
-    st.caption("Algorytm automatycznie rozdziela pulę paczek (w tym VIP/Pilne) pomiędzy wprowadzonych pracowników.")
-
     opt_df = df.copy()
     udzial = opt_df['Wydajność_Paczki_na_h'] / opt_df['Wydajność_Paczki_na_h'].sum()
     opt_df['Optymalny_Przydział_Paczek'] = np.round(udzial * planowane_paczki).astype(int)
-    
     roznica = planowane_paczki - opt_df['Optymalny_Przydział_Paczek'].sum()
-    idx_max = opt_df['Indeks_Efektywności_Pkt'].idxmax()
-    opt_df.loc[idx_max, 'Optymalny_Przydział_Paczek'] += roznica
+    opt_df.loc[opt_df['Indeks_Efektywności_Pkt'].idxmax(), 'Optymalny_Przydział_Paczek'] += roznica
 
     opt_df = opt_df.sort_values(by=['Wskaźnik_Błędów_proc', 'Średni_Czas_1_Paczki_min'], ascending=[True, True]).reset_index(drop=True)
-    
     pozostale_pilne = w_tym_pilne
     pilne_list, std_list, decyzja_list = [], [], []
 
     for i, row in opt_df.iterrows():
         limit = row['Optymalny_Przydział_Paczek']
-        if pozostale_pilne > 0 and row['Wskaźnik_Błędów_proc'] <= 3.0:
-            p_pilne = min(limit, pozostale_pilne)
-            pozostale_pilne -= p_pilne
-        else:
-            p_pilne = 0
-            
-        p_std = limit - p_pilne
+        p_pilne = min(limit, pozostale_pilne) if (pozostale_pilne > 0 and row['Wskaźnik_Błędów_proc'] <= 3.0) else 0
+        pozostale_pilne -= p_pilne
         pilne_list.append(p_pilne)
-        std_list.append(p_std)
+        std_list.append(limit - p_pilne)
         
         if p_pilne > 0:
-            decyzja_list.append("🔥 Przydzielić paczki PILNE / VIP (Lider jakości)")
+            decyzja_list.append("🔥 Paczki PILNE / VIP (Lider jakości)")
         elif row['Wskaźnik_Błędów_proc'] > 5.0:
-            decyzja_list.append("🛡️ Tylko paczki standardowe + kontrola skanerem")
+            decyzja_list.append("🛡️ Tylko paczki standardowe + kontrola")
         elif row['Średni_Czas_1_Paczki_min'] > norma_czasu_min:
-            decyzja_list.append("📉 Zmniejszony limit (Odciążenie wąskiego gardła)")
+            decyzja_list.append("📉 Zmniejszony limit (Wąskie gardło)")
         else:
-            decyzja_list.append("📦 Standardowa obsługa linii pakowania")
+            decyzja_list.append("📦 Standardowa linia pakowania")
 
     opt_df['W_tym_Paczki_PILNE'] = pilne_list
     opt_df['W_tym_Paczki_Standard'] = std_list
-    opt_df['Czas_Realizacji_Przydziału_h'] = (opt_df['Optymalny_Przydział_Paczek'] / opt_df['Wydajność_Paczki_na_h']).round(2)
+    opt_df['Czas_Realizacji_h'] = (opt_df['Optymalny_Przydział_Paczek'] / opt_df['Wydajność_Paczki_na_h']).round(2)
     opt_df['Rekomendowana_Decyzja'] = decyzja_list
 
-    st.write("#### 📋 Gotowy harmonogram przydziału zadań dla zespołu (Output preskryptywny):")
-    presc_out = opt_df[[
-        'Pracownik', 
-        'Zespół', 
-        'Rekomendowana_Decyzja', 
-        'Optymalny_Przydział_Paczek', 
-        'W_tym_Paczki_PILNE', 
-        'W_tym_Paczki_Standard', 
-        'Czas_Realizacji_Przydziału_h'
-    ]]
-    st.dataframe(presc_out, use_container_width=True, hide_index=True)
+    st.dataframe(opt_df[['Pracownik', 'Zespół', 'Rekomendowana_Decyzja', 'Optymalny_Przydział_Paczek', 'W_tym_Paczki_PILNE', 'W_tym_Paczki_Standard', 'Czas_Realizacji_h']], use_container_width=True, hide_index=True)
 
-    st.subheader("🎯 Podsumowanie decyzji menedżerskich do wdrożenia:")
     if brakujacy_pracownicy > 0:
-        st.warning(f"**1. Alokacja kadr:** Aby uniknąć opóźnienia, dobierz **{brakujacy_pracownicy} pracowników** z innego działu lub przedłuż zmianę o **{prognozowany_czas_h - czas_zmiany_h:.1f} godz.**")
+        st.warning(f"**1. Decyzja kadrowa:** Dobierz **{brakujacy_pracownicy} pracowników** lub wydłuż zmianę o **{prognozowany_czas_h - czas_zmiany_h:.1f} godz.**")
     else:
-        st.success("**1. Alokacja kadr:** Obecna liczba pracowników jest optymalna do wykonania planu na czas.")
-        
+        st.success("**1. Decyzja kadrowa:** Obecna liczba pracowników wystarczy do realizacji planu na czas.")
     liderzy_vip = opt_df[opt_df['W_tym_Paczki_PILNE'] > 0]['Pracownik'].tolist()
     if liderzy_vip:
-        st.info(f"**2. Przydział zadań priorytetowych:** Zadania PILNE ({w_tym_pilne} szt.) skierowano do: **{', '.join(liderzy_vip)}**, ponieważ gwarantują najniższe ryzyko pomyłki.")
-    else:
-        st.warning("**2. Przydział zadań priorytetowych:** Żaden z wpisanych pracowników nie spełnia normy niskiej błędności (<3%) dla paczek VIP! Wdróż podwójną kontrolę jakości.")
+        st.info(f"**2. Przydział zadań VIP:** Paczki pilne ({w_tym_pilne} szt.) przydzielono do: **{', '.join(liderzy_vip)}**.")
